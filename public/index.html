@@ -118,7 +118,7 @@
     .form-grid { display: grid; gap: 11px; }
     .form-row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
     label { display: block; font-size: 12px; font-weight: 600; color: #334155; margin-bottom: 4px; }
-    input, select {
+    input, select, textarea {
       width: 100%;
       padding: 9px 11px;
       border: 1px solid #cbd5e1;
@@ -127,8 +127,33 @@
       color: var(--text);
       background: #fff;
       outline: none;
+      font-family: inherit;
     }
-    input:focus, select:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14); }
+    input:focus, select:focus, textarea:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14); }
+    .ai-box {
+      background: #eff6ff;
+      border: 1px solid #bfdbfe;
+      border-radius: 11px;
+      padding: 12px;
+      margin-bottom: 14px;
+      display: grid;
+      gap: 8px;
+    }
+    .ai-box-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      font-weight: 700;
+      color: #1e40af;
+    }
+    .ai-badge {
+      background: #dbeafe;
+      color: #1e40af;
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 10.5px;
+    }
     .btn {
       display: inline-flex; align-items: center; justify-content: center; gap: 6px;
       padding: 9px 14px; border-radius: 9px; border: none;
@@ -279,6 +304,19 @@
           <span class="mono" style="color: var(--muted);" id="form-mode">POST /students</span>
         </div>
         <div class="card-body">
+          <div class="ai-box">
+            <div class="ai-box-head">
+              <span>AI Smart Fill (Gemini)</span>
+              <span class="ai-badge">Draf · Human-in-the-Loop</span>
+            </div>
+            <label for="ai-input" style="margin-bottom:0;">Tempel teks bebas data mahasiswa</label>
+            <textarea id="ai-input" rows="3" placeholder="Contoh: Daftarkan Andi Wijaya, NIM 103022400199, email andi@student.telkomuniversity.ac.id, prodi S1 Informatika angkatan 2024, IPK 3.91, status AKTIF"></textarea>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <button type="button" class="btn btn-primary btn-sm" id="ai-fill-btn" style="flex:1;">Ekstrak ke Draf Form</button>
+            </div>
+            <div id="ai-status" class="alert" style="margin-bottom:0;"></div>
+          </div>
+
           <div id="form-alert" class="alert"></div>
           <form id="student-form" class="form-grid">
             <input type="hidden" id="student-id" />
@@ -406,6 +444,9 @@
       prevPage: document.getElementById('prev-page'),
       nextPage: document.getElementById('next-page'),
       pageSize: document.getElementById('page-size'),
+      aiInput: document.getElementById('ai-input'),
+      aiFillBtn: document.getElementById('ai-fill-btn'),
+      aiStatus: document.getElementById('ai-status'),
       form: document.getElementById('student-form'),
       alert: document.getElementById('form-alert'),
       id: document.getElementById('student-id'),
@@ -431,6 +472,61 @@
       els.alert.textContent = msg;
       els.alert.className = `alert show ${isError ? 'alert-err' : 'alert-ok'}`;
       setTimeout(() => els.alert.classList.remove('show'), 3500);
+    }
+
+    function showAiStatus(msg, isError = false) {
+      els.aiStatus.textContent = msg;
+      els.aiStatus.className = `alert show ${isError ? 'alert-err' : 'alert-ok'}`;
+    }
+
+    async function extractWithAi() {
+      const text = els.aiInput.value.trim();
+      if (text.length < 10) {
+        return showAiStatus('Masukkan minimal 10 karakter teks deskripsi mahasiswa.', true);
+      }
+
+      els.aiFillBtn.disabled = true;
+      els.aiFillBtn.textContent = 'Memproses AI...';
+      els.aiStatus.className = 'alert';
+
+      try {
+        const res = await fetch('/ai/parse-student', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-app-token': 'simaha-tugas13-secret',
+          },
+          body: JSON.stringify({ text }),
+        });
+        const json = await res.json();
+        if (!res.ok) {
+          const msg = Array.isArray(json.message) ? json.message.join(', ') : json.message;
+          return showAiStatus(msg || 'Gagal mengekstrak data dari layanan AI.', true);
+        }
+
+        const d = json.data;
+        els.id.value = '';
+        els.nim.value = d.nim || '';
+        els.nama.value = d.nama || '';
+        els.email.value = d.email || '';
+        els.jurusan.value = d.jurusan || '';
+        els.angkatan.value = d.angkatan ?? 2024;
+        els.ipk.value = d.ipk ?? 3.0;
+        els.status.value = d.status || 'AKTIF';
+        els.formTitle.textContent = 'Tambah Mahasiswa (Draf AI)';
+        els.formMode.textContent = 'DRAFT · Belum Disimpan';
+        els.submitBtn.textContent = 'Konfirmasi & Simpan';
+
+        const warnText = Array.isArray(d.warnings) && d.warnings.length
+          ? ` Catatan normalizer: ${d.warnings.join(' ')}`
+          : '';
+        showAiStatus(`Draf berhasil diisi oleh AI. Periksa data di bawah lalu klik "Konfirmasi & Simpan" untuk menyimpan ke database.${warnText}`);
+      } catch {
+        showAiStatus('Tidak dapat menghubungi server backend.', true);
+      } finally {
+        els.aiFillBtn.disabled = false;
+        els.aiFillBtn.textContent = 'Ekstrak ke Draf Form';
+      }
     }
 
     async function loadStats() {
@@ -590,6 +686,7 @@
     }, 300);
 
     els.resetBtn.addEventListener('click', resetForm);
+    els.aiFillBtn.addEventListener('click', extractWithAi);
     els.applyFilter.addEventListener('click', () => {
       currentPage = 1;
       renderStudents();

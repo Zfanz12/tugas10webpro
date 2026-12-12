@@ -4,6 +4,12 @@ import { NestExpressApplication } from '@nestjs/platform-express';
 import { join } from 'node:path';
 import { AppModule } from './app.module.js';
 
+try {
+  process.loadEnvFile?.();
+} catch {
+  // Abaikan jika file .env tidak ada (mis. memakai env sistem)
+}
+
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
 

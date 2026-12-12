@@ -1,109 +1,69 @@
-# SiMaha (Sistem Manajemen Data Mahasiswa)
+# SiMaha — Integrasi AI (Pekan 13)
 
-Proyek aplikasi web manajemen data mahasiswa berbasis **NestJS + PostgreSQL + Prisma ORM** dengan frontend responsif (`public/index.html`). Pada branch **Tugas-12** ini, proyek dilanjutkan dengan fokus pada **Unit Testing (Jest)** menggunakan pola *Arrange-Act-Assert* serta **Optimisasi Performa Frontend** yang diukur menggunakan **Lighthouse (Chrome DevTools)**.
+Kelanjutan proyek **SiMaha (Sistem Manajemen Data Mahasiswa)** pada branch **`tugas-13`** dengan integrasi layanan **Gemini AI** melalui backend NestJS, validasi DTO, autentikasi token, normalisasi output (`normalize()`), dan pola *human-in-the-loop* di frontend.
 
 - **Nama**: Zulfan Falah Permana
 - **NIM**: 103022400076
-- **Mata Kuliah**: Pemrograman Web (Bab 12 — Testing + Optimisasi Performa)
+- **Mata Kuliah**: Pemrograman Web — Pekan 13 (Integrasi Layanan AI Berbasis API)
 
 ---
 
-## 1. Fungsi JavaScript Murni & Kontrak Fungsi
+## 1. Rancangan Arsitektur & Trust Boundary
 
-Tiga fungsi murni (*pure functions*) diekstrak ke [public/js/student-utils.js](public/js/student-utils.js) agar terpisah dari manipulasi DOM dan dapat diuji secara independen:
+Dokumentasi rancangan lengkap tersedia di [docs/RANCANGAN_TUGAS_13.md](docs/RANCANGAN_TUGAS_13.md) dan laporan PDF di [LAPORAN_TUGAS_13.pdf](LAPORAN_TUGAS_13.pdf).
 
-1. **`validateStudentInput(input)`** — Memvalidasi data form mahasiswa sebelum dikirim ke API.
-   - **Seharusnya terjadi**: Mengembalikan `{ valid: true, errors: [] }` jika `nim` (8–15 digit), `nama` (>= 2 karakter), `email` (format valid), `jurusan` (tidak kosong), `angkatan` (bilangan bulat 2000–2100), `ipk` (0.00–4.00), dan `status` (`AKTIF`/`CUTI`/`LULUS`) semuanya valid.
-   - **Tidak seharusnya terjadi**: Tidak boleh meloloskan NIM non-digit, email tidak valid, IPK di luar rentang 0–4, angkatan di luar 2000–2100, atau melempar *uncaught error* saat `input` bernilai `null` / bukan object.
+```mermaid
+flowchart LR
+    FE["Frontend (Browser)<br/>Input Teks Bebas + Draft Form"]
+    GUARD["Backend NestJS<br/>ApiTokenGuard + ParseStudentDto"]
+    SVC["AiService<br/>Baca GEMINI_API_KEY (.env) + normalize()"]
+    LLM["Google Gemini API<br/>(gemini-3.5-flash-lite)"]
 
-2. **`filterStudents(students, criteria)`** — Memfilter daftar mahasiswa berdasarkan `search`, `jurusan`, `status`, dan `minIpk`.
-   - **Seharusnya terjadi**: Mengembalikan array baru berisi mahasiswa yang memenuhi seluruh kriteria aktif (pencarian *case-insensitive* pada `nim`/`nama`/`email`, `jurusan` *substring*, `status` persis, serta `ipk >= minIpk`).
-   - **Tidak seharusnya terjadi**: Tidak boleh memutasi array `students` asli, tidak boleh *crash* jika `students` bukan array atau `criteria` kosong, dan tidak boleh meloloskan mahasiswa dengan IPK di bawah `minIpk`.
-
-3. **`paginateStudents(students, page, pageSize)`** — Membagi daftar mahasiswa ke dalam halaman untuk membatasi jumlah DOM node yang dirender.
-   - **Seharusnya terjadi**: Mengembalikan `{ items, page, pageSize, totalItems, totalPages, hasPrev, hasNext }` dengan `items` maksimal sebanyak `pageSize` dan nomor halaman ter-*clamp* pada rentang `[1, totalPages]`.
-   - **Tidak seharusnya terjadi**: Tidak boleh memutasi array input, tidak boleh mengembalikan `page < 1`, dan tidak boleh menghasilkan `NaN` atau error pembagian nol ketika daftar kosong atau `pageSize <= 0`.
-
----
-
-## 2. Unit Testing dengan Jest (Arrange-Act-Assert)
-
-Pengujian ditulis di [tests/student-utils.test.js](tests/student-utils.test.js) dengan total **11 test case** (3–4 test case per fungsi) menggunakan pola **Arrange-Act-Assert (AAA)** yang mencakup *happy path*, *edge case*, dan *invalid input*.
-
-```bash
-npm test
+    FE -- "1. POST /ai/parse-student (x-app-token)" --> GUARD
+    GUARD --> SVC
+    SVC -- "2. Prompt + Data User (API Key di .env)" --> LLM
+    LLM -- "3. Raw Output" --> SVC
+    SVC -- "4. Draft JSON Tervalidasi" --> FE
 ```
 
-Hasil eksekusi: **1 test suite passed, 11 passed (hijau)**.
-
-![Hasil Unit Test Jest](docs/screenshots/01-hasil-unit-test-jest.png)
-
----
-
-## 3. Audit Performa Lighthouse & Optimisasi
-
-### Audit Awal (Sebelum Optimisasi)
-Saat menjalankan audit Lighthouse pada halaman utama (`http://localhost:3000/`):
-- **Skor Performa**: **80** (Accessibility: **81**, Best Practices: **96**, SEO: **90**)
-- **Rekomendasi Teratas**:
-  1. **Avoid large layout shifts (`CLS: 0.208`)**: Elemen kartu statistik dan tabel mengalami pergeseran tata letak saat data asinkron selesai dimuat.
-  2. **Max Potential First Input Delay (`420 ms`) / Total Blocking Time (`410 ms`)**: Pekerjaan *main-thread* tinggi karena rendering daftar tanpa pembatasan jumlah baris dan belum adanya *debouncing* pada input pencarian.
-  3. **Aksesibilitas & SEO (`select-name`, `color-contrast`, `meta-description`, `errors-in-console`)**: Elemen `<select>` filter belum memiliki label/atribut `aria-label`, kontras teks muted kurang tinggi, belum ada `<meta name="description">`, dan `/favicon.ico` memicu 404 di console.
-
-### Optimisasi yang Diterapkan
-1. **Debouncing pada Input Pencarian & Filter (`debounce(..., 300)`)**:
-   - Input `#filter-search`, `#filter-jurusan`, dan `#filter-min-ipk` memicu `filterStudents` setelah jeda 300 ms dari ketikan terakhir, menggunakan data yang sudah di-*cache* di memori (`allStudents`). Hal ini mencegah pemrosesan dan render ulang DOM di setiap ketikan.
-2. **Pagination pada Daftar Mahasiswa (`paginateStudents`)**:
-   - Daftar mahasiswa dibatasi menjadi 5, 10, atau 20 baris per halaman dengan tombol *Sebelumnya / Berikutnya*, alih-alih merender seluruh baris sekaligus ke DOM.
-3. **Stabilisasi Layout (CLS) & Perbaikan Aksesibilitas/SEO**:
-   - Menambahkan `min-height` pada `.stats-grid`, `.stat-card`, dan `.table-wrap` agar tata letak tidak bergeser saat data dimuat, menambahkan `<meta name="description">`, inline SVG favicon, `aria-label` pada elemen `<select>`, serta meningkatkan kontras warna `--muted`.
-
-### Perbandingan Skor Sebelum vs Sesudah
-
-| Metrik / Kategori | Sebelum Optimisasi | Sesudah Optimisasi | Perubahan |
-| :--- | :---: | :---: | :---: |
-| **Performance** | **80** | **91** | **+11** |
-| **Accessibility** | 81 | 95 | +14 |
-| **Best Practices** | 96 | 100 | +4 |
-| **SEO** | 90 | 100 | +10 |
-| First Contentful Paint (FCP) | 0.9 s | 0.8 s | -0.1 s |
-| Largest Contentful Paint (LCP) | 0.9 s | 0.8 s | -0.1 s |
-| Total Blocking Time (TBT) | 410 ms | **10 ms** | **-400 ms (-97.6%)** |
-| Cumulative Layout Shift (CLS) | 0.208 | 0.188 | -0.020 |
-| Speed Index | 1.8 s | 0.8 s | -1.0 s |
-
-**Penjelasan Dampak**: Pemisahan logika filter/pagination ke fungsi murni yang di-*debounce* serta pembatasan jumlah baris DOM yang dirender menurunkan *Total Blocking Time (TBT)* secara drastis dari `410 ms` menjadi `10 ms` dan *Speed Index* dari `1.8 s` menjadi `0.8 s`. Penambahan `min-height`, `aria-label`, `<meta name="description">`, dan inline SVG favicon juga menaikkan skor Performance, Accessibility, Best Practices, dan SEO secara signifikan.
+- **Input → Output Terstruktur**: Teks bebas pendaftaran mahasiswa diubah menjadi draf JSON `{ nim, nama, email, jurusan, angkatan, ipk, status, warnings }`.
+- **Penyimpanan API Key**: `GEMINI_API_KEY` hanya disimpan di `.env` backend (`src/ai/ai.service.ts`), tidak pernah muncul di kode frontend.
 
 ---
 
-## 4. Cara Menjalankan Proyek
+## 2. Implementasi & Keamanan
+
+- **Endpoint**: `POST /ai/parse-student` ([src/ai/ai.controller.ts](src/ai/ai.controller.ts))
+- **Guard Autentikasi**: `ApiTokenGuard` ([src/ai/guards/api-token.guard.ts](src/ai/guards/api-token.guard.ts)) memeriksa header `x-app-token`.
+- **Validasi Input**: `ParseStudentDto` ([src/ai/dto/parse-student.dto.ts](src/ai/dto/parse-student.dto.ts)) membatasi teks minimal 10 dan maksimal 1500 karakter.
+- **Normalisasi Output**: `AiService.normalize()` ([src/ai/ai.service.ts](src/ai/ai.service.ts)) memvalidasi ulang setiap field hasil model dan menerapkan nilai *fallback* aman jika format rusak atau terjadi *prompt injection*.
+- **Human-in-the-Loop**: Frontend ([public/index.html](public/index.html)) hanya mengisi form sebagai draf. Data baru masuk PostgreSQL setelah pengguna menekan **Konfirmasi & Simpan**.
+
+---
+
+## 3. Cara Menjalankan
 
 ```bash
 npm install
-npx prisma migrate dev --name init
-npm run prisma:seed
-npm test
+cp .env.example .env
+# Isi DATABASE_URL, GEMINI_API_KEY, dan APP_API_TOKEN di .env
 npm run build
+npm test
 npm run start:prod
 ```
 
-Buka `http://localhost:3000/` di browser.
-
 ---
 
-## 5. Screenshot Tahapan & Tampilan
+## 4. Screenshot Pengujian
 
-### 1. Hasil Unit Test (Jest — 11/11 Passed)
-![Hasil Unit Test Jest](docs/screenshots/01-hasil-unit-test-jest.png)
+### 1. Antarmuka AI Smart Fill (Human-in-the-Loop)
+![AI Smart Fill Draft](docs/screenshots/tugas-13/01-ai-happy-path-draft.png)
 
-### 2. Skor Lighthouse Sebelum Optimisasi
-![Lighthouse Sebelum Optimisasi](docs/screenshots/02-lighthouse-sebelum.png)
+### 2. Uji Kegagalan: API Key Dimatikan / Dirusak
+![Error API Key Invalid](docs/screenshots/tugas-13/02-ai-error-invalid-api-key.png)
 
-### 3. Skor Lighthouse Sesudah Optimisasi
-![Lighthouse Sesudah Optimisasi](docs/screenshots/03-lighthouse-sesudah.png)
+### 3. Uji Keamanan: Prompt Injection + `normalize()`
+![Prompt Injection Normalize](docs/screenshots/tugas-13/03-ai-prompt-injection-normalize.png)
 
-### 4. Tampilan Desktop (Setelah Optimisasi + Pagination)
-![Tampilan Desktop](docs/screenshots/04-tampilan-desktop.png)
-
-### 5. Tampilan Mobile
-<img src="docs/screenshots/05-tampilan-mobile.png" alt="Tampilan Mobile" width="380" />
+### 4. Uji Auth Guard (401) & Jest Unit Test (14/14 Passed)
+![Guard dan Unit Test](docs/screenshots/tugas-13/04-ai-guard-dan-unit-test.png)
