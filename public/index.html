@@ -3,6 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="SiMaha — Aplikasi Manajemen Data Mahasiswa berbasis NestJS, PostgreSQL, dan Prisma ORM dengan optimisasi debouncing, pagination, dan unit testing Jest." />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%231e3a8a'/><text x='16' y='21' font-family='sans-serif' font-size='14' font-weight='bold' fill='white' text-anchor='middle'>SM</text></svg>" />
   <title>SiMaha — Manajemen Data Mahasiswa (NestJS + PostgreSQL + Prisma)</title>
   <style>
     :root {
@@ -11,7 +13,7 @@
       --surface-2: #f1f5f9;
       --border: #e2e8f0;
       --text: #0f172a;
-      --muted: #64748b;
+      --muted: #475569;
       --primary: #2563eb;
       --primary-dark: #1d4ed8;
       --success-bg: #dcfce7;
@@ -78,6 +80,7 @@
       display: grid;
       grid-template-columns: repeat(4, 1fr);
       gap: 14px;
+      min-height: 106px;
     }
     .stat-card {
       background: var(--surface);
@@ -85,6 +88,7 @@
       border-radius: var(--radius);
       padding: 16px 18px;
       box-shadow: var(--shadow);
+      min-height: 104px;
     }
     .stat-label { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.4px; }
     .stat-value { font-size: 26px; font-weight: 800; margin-top: 4px; color: var(--text); }
@@ -175,6 +179,21 @@
     .alert-err { background: var(--danger-bg); color: var(--danger); }
 
     .mobile-list { display: none; padding: 12px; gap: 12px; }
+    .table-wrap { min-height: 290px; }
+    .pagination-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 12px 18px;
+      border-top: 1px solid var(--border);
+      background: #f8fafc;
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+    .pagination-controls { display: flex; align-items: center; gap: 8px; }
+    .pagination-controls select { width: auto; padding: 5px 8px; font-size: 12px; }
     .mobile-item {
       border: 1px solid var(--border); border-radius: 12px; padding: 14px;
       background: #fff; display: grid; gap: 8px;
@@ -314,7 +333,7 @@
         <div class="filter-bar">
           <input id="filter-search" placeholder="Cari nama, NIM, atau email..." />
           <input id="filter-jurusan" placeholder="Filter jurusan (mis. Rekayasa)" />
-          <select id="filter-status">
+          <select id="filter-status" aria-label="Filter status akademik">
             <option value="">Semua Status</option>
             <option value="AKTIF">AKTIF</option>
             <option value="CUTI">CUTI</option>
@@ -344,20 +363,49 @@
         </div>
 
         <div class="mobile-list" id="student-mobile-list"></div>
+
+        <div class="pagination-bar" id="pagination-bar">
+          <span id="pagination-info">Halaman 1 dari 1</span>
+          <div class="pagination-controls">
+            <label for="page-size" style="margin:0;">Per halaman:</label>
+            <select id="page-size" aria-label="Jumlah data per halaman">
+              <option value="5" selected>5</option>
+              <option value="10">10</option>
+              <option value="20">20</option>
+            </select>
+            <button type="button" class="btn btn-ghost btn-sm" id="prev-page" disabled>Sebelumnya</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="next-page" disabled>Berikutnya</button>
+          </div>
+        </div>
       </div>
     </section>
   </main>
 
   <footer>
-    Zulfan Falah Permana (103022400076) · Tugas Perkuliahan Bab 10 — NestJS + PostgreSQL + Prisma ORM
+    Zulfan Falah Permana (103022400076) · Tugas Perkuliahan Bab 12 — Testing &amp; Optimisasi Performa
   </footer>
 
-  <script>
+  <script type="module">
+    import {
+      validateStudentInput,
+      filterStudents,
+      paginateStudents,
+      debounce,
+    } from '/js/student-utils.js';
+
     const API = '/students';
+    let allStudents = [];
+    let currentPage = 1;
+    let pageSize = 5;
+
     const els = {
       tbody: document.getElementById('student-tbody'),
       mobile: document.getElementById('student-mobile-list'),
       count: document.getElementById('list-count'),
+      paginationInfo: document.getElementById('pagination-info'),
+      prevPage: document.getElementById('prev-page'),
+      nextPage: document.getElementById('next-page'),
+      pageSize: document.getElementById('page-size'),
       form: document.getElementById('student-form'),
       alert: document.getElementById('form-alert'),
       id: document.getElementById('student-id'),
@@ -398,24 +446,29 @@
       document.getElementById('stat-prodi').textContent = d.perJurusan.length;
     }
 
-    async function loadStudents() {
-      const params = new URLSearchParams();
-      if (els.fSearch.value.trim()) params.set('search', els.fSearch.value.trim());
-      if (els.fJurusan.value.trim()) params.set('jurusan', els.fJurusan.value.trim());
-      if (els.fStatus.value) params.set('status', els.fStatus.value);
-      if (els.fMinIpk.value) params.set('minIpk', els.fMinIpk.value);
+    function renderStudents() {
+      const filtered = filterStudents(allStudents, {
+        search: els.fSearch.value,
+        jurusan: els.fJurusan.value,
+        status: els.fStatus.value,
+        minIpk: els.fMinIpk.value,
+      });
 
-      const url = params.toString() ? `${API}/filter?${params}` : API;
-      const res = await fetch(url);
-      const json = await res.json();
-      const rows = json.data || [];
-      els.count.textContent = `${rows.length} mahasiswa`;
+      const paged = paginateStudents(filtered, currentPage, pageSize);
+      currentPage = paged.page;
 
-      if (!rows.length) {
+      els.count.textContent = `${paged.totalItems} mahasiswa`;
+      els.paginationInfo.textContent = `Halaman ${paged.page} dari ${paged.totalPages} (menampilkan ${paged.items.length} dari ${paged.totalItems} data)`;
+      els.prevPage.disabled = !paged.hasPrev;
+      els.nextPage.disabled = !paged.hasNext;
+
+      if (!paged.items.length) {
         els.tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:var(--muted);padding:24px;">Tidak ada data mahasiswa yang sesuai.</td></tr>';
         els.mobile.innerHTML = '<div style="text-align:center;color:var(--muted);padding:20px;">Tidak ada data mahasiswa yang sesuai.</div>';
         return;
       }
+
+      const rows = paged.items;
 
       els.tbody.innerHTML = rows.map((s) => `
         <tr>
@@ -457,6 +510,13 @@
           </div>
         </div>
       `).join('');
+    }
+
+    async function loadStudents() {
+      const res = await fetch(API);
+      const json = await res.json();
+      allStudents = json.data || [];
+      renderStudents();
     }
 
     window.editStudent = (s) => {
@@ -505,6 +565,10 @@
         ipk: Number(els.ipk.value),
         status: els.status.value,
       };
+      const validation = validateStudentInput(payload);
+      if (!validation.valid) {
+        return showAlert(validation.errors[0], true);
+      }
       const res = await fetch(id ? `${API}/${id}` : API, {
         method: id ? 'PATCH' : 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -520,8 +584,38 @@
       await Promise.all([loadStudents(), loadStats()]);
     });
 
+    const debouncedFilter = debounce(() => {
+      currentPage = 1;
+      renderStudents();
+    }, 300);
+
     els.resetBtn.addEventListener('click', resetForm);
-    els.applyFilter.addEventListener('click', loadStudents);
+    els.applyFilter.addEventListener('click', () => {
+      currentPage = 1;
+      renderStudents();
+    });
+    els.fSearch.addEventListener('input', debouncedFilter);
+    els.fJurusan.addEventListener('input', debouncedFilter);
+    els.fMinIpk.addEventListener('input', debouncedFilter);
+    els.fStatus.addEventListener('change', () => {
+      currentPage = 1;
+      renderStudents();
+    });
+    els.prevPage.addEventListener('click', () => {
+      if (currentPage > 1) {
+        currentPage -= 1;
+        renderStudents();
+      }
+    });
+    els.nextPage.addEventListener('click', () => {
+      currentPage += 1;
+      renderStudents();
+    });
+    els.pageSize.addEventListener('change', () => {
+      pageSize = Number(els.pageSize.value) || 5;
+      currentPage = 1;
+      renderStudents();
+    });
 
     Promise.all([loadStudents(), loadStats()]);
   </script>
