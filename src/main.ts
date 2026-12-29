@@ -38,10 +38,7 @@ async function bootstrap() {
       if (allowedOrigins.includes(normalizedOrigin)) {
         return callback(null, true);
       }
-      return callback(
-        new Error(`Origin ${origin} tidak diizinkan oleh kebijakan CORS`),
-        false,
-      );
+      return callback(null, false);
     },
     methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'x-app-token'],
