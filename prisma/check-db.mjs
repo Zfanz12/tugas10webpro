@@ -1,16 +1,37 @@
 import { PrismaClient } from '@prisma/client';
 
+try {
+  process.loadEnvFile?.();
+} catch {
+  // Abaikan jika file .env tidak ada (mis. memakai environment platform)
+}
+
 const prisma = new PrismaClient();
 
+function parseDatabaseTarget(connectionString) {
+  if (!connectionString) return { host: '(tidak disetel)', dbName: '(tidak disetel)' };
+  try {
+    const parsed = new URL(connectionString);
+    return {
+      host: parsed.hostname || '(unknown)',
+      dbName: parsed.pathname.replace(/^\//, '') || '(unknown)',
+    };
+  } catch {
+    return { host: '(format tidak valid)', dbName: '(format tidak valid)' };
+  }
+}
+
 async function check() {
+  const { host, dbName } = parseDatabaseTarget(process.env.DATABASE_URL);
   console.log('\n=================================================');
-  console.log('MENGECEK DATABASE POSTGRESQL (TUGAS 10 - PRISMA)');
+  console.log('MENGECEK DATABASE POSTGRESQL (SIMAHA - PRISMA)');
   console.log('=================================================');
 
   try {
     await prisma.$connect();
     console.log('Status Koneksi : TERHUBUNG KE POSTGRESQL');
-    console.log('Database       : tugas10_students_103022400076');
+    console.log(`Host           : ${host}`);
+    console.log(`Database       : ${dbName}`);
     console.log('Tabel          : students\n');
 
     const students = await prisma.student.findMany({

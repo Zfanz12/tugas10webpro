@@ -1,4 +1,5 @@
 import { AiService } from '../dist/ai/ai.service.js';
+import { ApiTokenGuard } from '../dist/ai/guards/api-token.guard.js';
 
 describe('AiService.normalize (Tugas 13)', () => {
   const aiService = new AiService();
@@ -64,5 +65,45 @@ describe('AiService.normalize (Tugas 13)', () => {
     expect(result.ipk).toBe(3);
     expect(result.status).toBe('AKTIF');
     expect(result.warnings.length).toBeGreaterThanOrEqual(5);
+  });
+});
+
+describe('ApiTokenGuard (Audit Konfigurasi Tugas 14)', () => {
+  const guard = new ApiTokenGuard();
+  const originalToken = process.env.APP_API_TOKEN;
+
+  const makeContext = (headers = {}) => ({
+    switchToHttp: () => ({
+      getRequest: () => ({ headers }),
+    }),
+  });
+
+  afterEach(() => {
+    if (originalToken === undefined) {
+      delete process.env.APP_API_TOKEN;
+    } else {
+      process.env.APP_API_TOKEN = originalToken;
+    }
+  });
+
+  test('fail-closed (503) ketika APP_API_TOKEN tidak disetel di environment', () => {
+    delete process.env.APP_API_TOKEN;
+    expect(() =>
+      guard.canActivate(makeContext({ 'x-app-token': 'simaha-tugas13-secret' })),
+    ).toThrow(/APP_API_TOKEN/);
+  });
+
+  test('menerima request ketika header x-app-token cocok dengan APP_API_TOKEN env', () => {
+    process.env.APP_API_TOKEN = 'prod-token-uji-123';
+    expect(
+      guard.canActivate(makeContext({ 'x-app-token': 'prod-token-uji-123' })),
+    ).toBe(true);
+  });
+
+  test('menolak request (401) ketika header x-app-token salah', () => {
+    process.env.APP_API_TOKEN = 'prod-token-uji-123';
+    expect(() =>
+      guard.canActivate(makeContext({ 'x-app-token': 'salah' })),
+    ).toThrow(/Akses ditolak/);
   });
 });

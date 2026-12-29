@@ -266,10 +266,10 @@
         <div class="brand-icon">SM</div>
         <div>
           <h1>SiMaha — Data Mahasiswa</h1>
-          <p>Tugas 10 Webpro · NestJS REST API + PostgreSQL + Prisma ORM</p>
+          <p>Tugas 14 Webpro · NestJS REST API + PostgreSQL + Prisma ORM + Gemini AI</p>
         </div>
       </div>
-      <div class="pill"><span class="dot"></span> PostgreSQL Connected</div>
+      <div class="pill" id="conn-pill"><span class="dot" id="conn-dot"></span> <span id="conn-text">Menghubungkan ke Backend...</span></div>
     </div>
   </header>
 
@@ -420,7 +420,7 @@
   </main>
 
   <footer>
-    Zulfan Falah Permana (103022400076) · Tugas Perkuliahan Bab 12 — Testing &amp; Optimisasi Performa
+    Zulfan Falah Permana (103022400076) · Tugas Perkuliahan Pekan 14 — Deployment Aplikasi Web Full-Stack
   </footer>
 
   <script type="module">
@@ -429,12 +429,35 @@
       filterStudents,
       paginateStudents,
       debounce,
-    } from '/js/student-utils.js';
+    } from './js/student-utils.js';
+    import { APP_CONFIG } from './js/runtime-config.js';
 
-    const API = '/students';
+    const API_BASE = (APP_CONFIG.apiBaseUrl || '').trim().replace(/\/+$/, '');
+    const API = `${API_BASE}/students`;
+    const AI_API = `${API_BASE}/ai/parse-student`;
+    const APP_API_TOKEN = (APP_CONFIG.appApiToken || '').trim();
     let allStudents = [];
     let currentPage = 1;
     let pageSize = 5;
+
+    const connPill = document.getElementById('conn-pill');
+    const connDot = document.getElementById('conn-dot');
+    const connText = document.getElementById('conn-text');
+
+    function setConnectionStatus(ok, message) {
+      connText.textContent = message;
+      if (ok) {
+        connPill.style.background = 'rgba(16, 185, 129, 0.16)';
+        connPill.style.borderColor = 'rgba(52, 211, 153, 0.4)';
+        connPill.style.color = '#a7f3d0';
+        connDot.style.background = '#34d399';
+      } else {
+        connPill.style.background = 'rgba(239, 68, 68, 0.2)';
+        connPill.style.borderColor = 'rgba(248, 113, 113, 0.5)';
+        connPill.style.color = '#fecaca';
+        connDot.style.background = '#f87171';
+      }
+    }
 
     const els = {
       tbody: document.getElementById('student-tbody'),
@@ -490,11 +513,14 @@
       els.aiStatus.className = 'alert';
 
       try {
-        const res = await fetch('/ai/parse-student', {
+        if (!APP_API_TOKEN) {
+          return showAiStatus('Konfigurasi PUBLIC_APP_API_TOKEN belum disetel pada environment frontend.', true);
+        }
+        const res = await fetch(AI_API, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            'x-app-token': 'simaha-tugas13-secret',
+            'x-app-token': APP_API_TOKEN,
           },
           body: JSON.stringify({ text }),
         });
@@ -530,16 +556,23 @@
     }
 
     async function loadStats() {
-      const res = await fetch(`${API}/stats`);
-      const json = await res.json();
-      const d = json.data;
-      document.getElementById('stat-total').textContent = d.totalMahasiswa;
-      document.getElementById('stat-avg').textContent = d.ringkasanIpk.rataRata.toFixed(2);
-      document.getElementById('stat-minmax').textContent = `Min ${d.ringkasanIpk.terendah.toFixed(2)} · Max ${d.ringkasanIpk.tertinggi.toFixed(2)}`;
-      const statusMap = Object.fromEntries(d.perStatus.map((s) => [s.status, s.jumlah]));
-      document.getElementById('stat-aktif').textContent = statusMap.AKTIF || 0;
-      document.getElementById('stat-status-detail').textContent = `Cuti: ${statusMap.CUTI || 0} · Lulus: ${statusMap.LULUS || 0}`;
-      document.getElementById('stat-prodi').textContent = d.perJurusan.length;
+      try {
+        const res = await fetch(`${API}/stats`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const json = await res.json();
+        const d = json.data;
+        document.getElementById('stat-total').textContent = d.totalMahasiswa;
+        document.getElementById('stat-avg').textContent = d.ringkasanIpk.rataRata.toFixed(2);
+        document.getElementById('stat-minmax').textContent = `Min ${d.ringkasanIpk.terendah.toFixed(2)} · Max ${d.ringkasanIpk.tertinggi.toFixed(2)}`;
+        const statusMap = Object.fromEntries(d.perStatus.map((s) => [s.status, s.jumlah]));
+        document.getElementById('stat-aktif').textContent = statusMap.AKTIF || 0;
+        document.getElementById('stat-status-detail').textContent = `Cuti: ${statusMap.CUTI || 0} · Lulus: ${statusMap.LULUS || 0}`;
+        document.getElementById('stat-prodi').textContent = d.perJurusan.length;
+        setConnectionStatus(true, API_BASE ? 'Production API & DB Connected' : 'PostgreSQL Connected');
+      } catch (err) {
+        setConnectionStatus(false, 'Gagal terhubung ke Backend');
+        console.error('Gagal memuat statistik:', err);
+      }
     }
 
     function renderStudents() {
@@ -609,10 +642,17 @@
     }
 
     async function loadStudents() {
-      const res = await fetch(API);
-      const json = await res.json();
-      allStudents = json.data || [];
-      renderStudents();
+      try {
+        const res = await fetch(API);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const json = await res.json();
+        allStudents = json.data || [];
+        renderStudents();
+      } catch (err) {
+        els.tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:var(--danger);padding:24px;">Gagal memuat data dari server backend. Jika backend baru aktif dari sleep, tunggu beberapa detik lalu muat ulang.</td></tr>';
+        els.mobile.innerHTML = '<div style="text-align:center;color:var(--danger);padding:20px;">Gagal memuat data dari server backend.</div>';
+        console.error('Gagal memuat mahasiswa:', err);
+      }
     }
 
     window.editStudent = (s) => {

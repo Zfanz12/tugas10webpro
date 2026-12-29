@@ -1,0 +1,24 @@
+services:
+  - type: web
+    name: simaha-backend
+    runtime: node
+    plan: free
+    branch: tugas-14
+    buildCommand: npm install --include=dev && npm run build:prod
+    startCommand: npm run start:deploy
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
+      - key: DATABASE_URL
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash-lite
+      - key: APP_API_TOKEN
+        sync: false

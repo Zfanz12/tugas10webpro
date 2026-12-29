@@ -26,16 +26,20 @@ export class AiService {
   async parseStudentFromText(text: string): Promise<NormalizedStudentDraft> {
     const apiKey = (process.env.GEMINI_API_KEY || '').trim();
     const model = (process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite').trim();
+    const apiBaseUrl = (
+      process.env.GEMINI_API_BASE_URL ||
+      'https://generativelanguage.googleapis.com/v1beta'
+    )
+      .trim()
+      .replace(/\/+$/, '');
 
     if (!apiKey) {
       throw new ServiceUnavailableException(
-        'Layanan AI tidak tersedia: GEMINI_API_KEY belum dikonfigurasi di .env backend.',
+        'Layanan AI tidak tersedia: GEMINI_API_KEY belum dikonfigurasi pada environment backend.',
       );
     }
 
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-      model,
-    )}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const endpoint = `${apiBaseUrl}/models/${encodeURIComponent(model)}:generateContent`;
 
     const systemInstruction = [
       'Anda adalah ekstraktor data akademik untuk sistem SiMaha.',
@@ -55,7 +59,10 @@ export class AiService {
     try {
       response = await fetch(endpoint, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey,
+        },
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: systemInstruction }] },
           contents: [

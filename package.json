@@ -4,13 +4,20 @@
   "description": "Tugas 10 Pemrograman Web - Implementasi REST API + PostgreSQL + ORM (Prisma)",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=20.12.0"
+  },
   "scripts": {
     "build": "nest build",
+    "build:prod": "prisma generate && nest build",
+    "build:frontend": "node scripts/build-frontend.mjs",
     "start": "nest start",
     "start:dev": "nest start --watch",
     "start:prod": "node dist/main",
+    "start:deploy": "prisma migrate deploy && node dist/main",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
+    "prisma:migrate:deploy": "prisma migrate deploy",
     "prisma:seed": "node prisma/seed.mjs",
     "prisma:studio": "prisma studio",
     "db:check": "node prisma/check-db.mjs",
